@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>バス接近ボード</title>
+<meta name="claude:search" content="現在地のいちばん近い都営バスの停留所を探し、そこへ向かってくるバスを系統ごとの停留所の帯と簡易マップで見せるアプリ。バスは帯の上を停留所へ向かって動き、何つ前か・あと何分かの目安を大きな数字で表示する。白地に黒と赤の時刻表風デザイン。バス接近表示、バスロケーション、運行状況アプリの一種。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=BIZ+UDPGothic:wght@400;700&display=swap">
+<style>
+:root{--bg:#fff;--ink:#111;--red:#e4002b;--grey:#7d7d7d;--line:#e4e4e4;--soft:#f4f4f2;color-scheme:light dark}
+@supports (color:light-dark(#000,#fff)){:root{--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f2f2f2);--red:light-dark(#e4002b,#ff4d5f);--grey:light-dark(#7d7d7d,#9a9a9a);--line:light-dark(#e4e4e4,#2a2a2a);--soft:light-dark(#f4f4f2,#181818)}}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "BIZ UDPGothic","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;overflow-x:clip;-webkit-text-size-adjust:100%}
+.num{font-family:Archivo,"BIZ UDPGothic",system-ui,sans-serif;font-stretch:112%;font-weight:800;font-variant-numeric:tabular-nums}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+button,input{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+[hidden]{display:none!important}
+p{margin:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{border-top:8px solid var(--ink);position:sticky;top:0;z-index:5;background:var(--bg)}
+.bar{display:flex;align-items:center;gap:6px 12px;min-height:52px;flex-wrap:wrap}
+.brand{font-weight:700;font-size:15px;margin-right:auto}
+.stat{font-size:13px;color:var(--grey)}
+.pill{display:inline-flex;align-items:center;gap:7px;border:2px solid var(--ink);border-radius:999px;padding:0 14px;min-height:40px;font-size:13px;font-weight:700;background:var(--bg)}
+.pill i{width:9px;height:9px;border-radius:50%;background:var(--grey)}
+.pill.on i{background:var(--red);animation:blink 1.6s infinite}
+@keyframes blink{50%{opacity:.2}}
+.prog{height:3px;background:var(--line)}.prog span{display:block;height:100%;width:0;background:var(--red);transition:width 1s linear}
+</style>
+<header class="top">
+  <div class="wrap bar">
+    <span class="brand">バス接近ボード</span>
+    <span class="stat" id="stat"></span>
+    <button class="pill" id="pill" type="button" aria-label="今すぐ更新"><i></i><span id="pillTxt">準備中</span></button>
+  </div>
+  <div class="prog" id="prog"><span></span></div>
+</header>
+
+<style>
+.here{padding-block:16px 6px}
+.kick{font-size:13px;color:var(--grey);font-weight:700}
+h1{font-size:clamp(34px,9vw,52px);line-height:1.05;margin:4px 0 6px;font-weight:700}
+.meta{font-size:15px;word-break:keep-all;overflow-wrap:anywhere}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:12px 0 6px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;min-height:44px;padding:0 14px;border:2px solid var(--ink);border-radius:999px;background:var(--bg);font-size:15px;white-space:nowrap}
+.chip small{font-size:13px;color:var(--grey);margin-left:6px}
+.chip.on{background:var(--ink);color:var(--bg)}.chip.on small{color:inherit;opacity:.75}
+.chip.act{background:var(--red);border-color:var(--red);color:#fff;font-weight:700}
+.note{margin-top:10px;font-size:14px;padding:10px 12px;background:var(--soft)}
+.find{margin-top:10px;padding:14px;background:var(--soft)}
+.find form{display:flex;gap:8px}
+.find input{flex:1;min-height:44px;font-size:16px;padding:0 12px;border:2px solid var(--ink);background:var(--bg);border-radius:4px}
+.find .go{min-height:44px;padding:0 18px;border:0;background:var(--ink);color:var(--bg);font-weight:700;border-radius:4px}
+.hint{font-size:13px;color:var(--grey);margin-top:8px}
+.picks{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.picks button,.found button{min-height:44px;padding:0 12px;border:1px solid var(--grey);background:var(--bg);border-radius:4px;font-size:15px}
+.found{display:grid;gap:6px;margin-top:10px}
+.found button{text-align:left}.found small{color:var(--grey);font-size:13px}
+</style>
+<section class="wrap here">
+  <p class="kick" id="kick">停留所</p>
+  <h1 id="stopName">準備しています</h1>
+  <p class="meta" id="stopMeta"></p>
+  <div class="chips" id="chips"></div>
+  <p class="note" id="note" hidden></p>
+  <div class="find" id="find" hidden>
+    <form id="ff"><input id="q" type="search" placeholder="停留所名（例：新橋駅前）" enterkeyhint="search" autocomplete="off" aria-label="停留所名"><button class="go">検索</button></form>
+    <p class="hint">都営バスの停留所名で探せます。主要な駅から選ぶこともできます。</p>
+    <div class="picks" id="picks">
+      <button type="button" data-lat="35.6812" data-lon="139.7671">東京駅</button>
+      <button type="button" data-lat="35.6905" data-lon="139.6995">新宿駅</button>
+      <button type="button" data-lat="35.6580" data-lon="139.7016">渋谷駅</button>
+      <button type="button" data-lat="35.7295" data-lon="139.7109">池袋駅</button>
+      <button type="button" data-lat="35.6664" data-lon="139.7580">新橋駅</button>
+      <button type="button" data-lat="35.7138" data-lon="139.7773">上野駅</button>
+      <button type="button" data-lat="35.6966" data-lon="139.8140">錦糸町駅</button>
+      <button type="button" data-lat="35.6717" data-lon="139.7962">門前仲町</button>
+    </div>
+    <div class="found" id="found"></div>
+  </div>
+</section>
+
+<style>
+.main{padding-bottom:28px}
+@media(min-width:980px){.main{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:40px;align-items:start}}
+.demo{font-size:14px;margin:8px 0 12px}
+.demo b{color:var(--red)}
+.bmsg{font-size:15px;padding:14px 0;color:var(--grey)}
+.orig{font-size:13px;color:var(--grey);padding:10px 0;border-top:1px solid var(--line)}
+.row{display:grid;grid-template-columns:100px minmax(0,1fr);column-gap:12px;border-top:1px solid var(--line);padding:12px 0 0}
+#rows>.row:first-child{border-top:3px solid var(--ink)}
+.rh{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-bottom:8px}
+.code{background:var(--ink);color:var(--bg);font-family:Archivo,"BIZ UDPGothic",sans-serif;font-stretch:112%;font-weight:800;font-size:16px;line-height:1;padding:6px 8px 5px;border-radius:3px}
+.dest{font-weight:700;font-size:16px}
+.tag{font-size:13px;color:var(--grey);border:1px solid currentColor;border-radius:3px;padding:0 6px}
+.plat{margin-left:auto;font-size:13px;color:var(--grey)}
+.big .t{display:flex;align-items:baseline;gap:2px;line-height:1}
+.big .t small{font-size:14px;font-weight:700}
+.big .n{font-size:46px;line-height:.9}
+.big .n.w{font-size:28px;font-family:inherit;font-weight:700}
+.big .s{font-size:14px;font-weight:700;margin-top:7px;line-height:1.35;word-break:keep-all;overflow-wrap:anywhere}
+.big .x{font-size:13px;color:var(--grey);margin-top:3px;line-height:1.45;white-space:pre-line;word-break:keep-all;overflow-wrap:anywhere}
+.row.soon .t,.row.soon .s{color:var(--red)}
+.row.none .t{color:var(--grey)}
+.row.end{opacity:.72}
+.track{position:relative;padding-top:30px}
+.fleet{position:absolute;left:10px;right:20px;top:0;height:30px}
+.line{position:relative;list-style:none;margin:0 20px 0 10px;padding:0;height:110px;border-top:3px solid var(--ink)}
+.line li{position:absolute;top:-9px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center}
+.line i{display:block;width:15px;height:15px;border-radius:50%;background:var(--bg);border:3px solid var(--ink)}
+.line b{margin-top:6px;writing-mode:vertical-rl;text-orientation:upright;font-size:13px;font-weight:400;line-height:1.05;letter-spacing:.03em;white-space:nowrap}
+.line .me i{width:22px;height:22px;margin-top:-3.5px;background:var(--red);border-color:var(--red)}
+.line .me b{color:var(--red);font-weight:700}
+.row.soon .line .me i{animation:ping 1.2s ease-out infinite}
+@keyframes ping{0%{box-shadow:0 0 0 0 var(--red)}100%{box-shadow:0 0 0 12px transparent}}
+.bus{position:absolute;bottom:3px;width:36px;height:24px;margin-left:-18px;padding:0;border:0;background:none;color:var(--ink);transition:left 1.8s cubic-bezier(.3,.7,.4,1)}
+.bus svg{display:block;width:36px;height:24px}
+.bus .w{fill:var(--bg)}.bus .wh{stroke:var(--bg);stroke-width:1.6}
+.bus.lead{color:var(--red)}.bus.stale{opacity:.4}
+.more{font-size:13px;color:var(--grey);margin-top:2px}.more:empty{display:none}
+.list{grid-column:1/-1}
+.list summary{min-height:40px;display:flex;align-items:center;font-size:14px;color:var(--grey);cursor:pointer}
+.list ul{margin:0 0 12px;padding-left:1.1em;font-size:14px;line-height:1.65}
+.list li b{font-weight:700}
+</style>
+<style>
+.mapbox{margin-top:28px}
+@media(min-width:980px){.mapbox{position:sticky;top:70px;margin-top:8px}}
+.mh{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:3px solid var(--ink);padding-top:10px}
+.mh h2{margin:0;font-size:20px}
+.mh button{min-height:44px;padding:0 14px;border:2px solid var(--ink);background:var(--bg);border-radius:4px;font-weight:700;font-size:14px}
+#map{display:block;width:100%;height:300px;margin-top:10px;background:var(--soft)}
+#map .rt{fill:none;stroke:var(--grey);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;opacity:.5}
+#map .ap{fill:none;stroke:var(--ink);stroke-width:4.5;stroke-linecap:round;stroke-linejoin:round}
+#map .ot{fill:var(--bg);stroke:var(--grey);stroke-width:2}
+#map .pole{fill:var(--red);stroke:var(--soft);stroke-width:2}
+#map text{font:700 13px "BIZ UDPGothic",system-ui,sans-serif;paint-order:stroke;stroke:var(--soft);stroke-width:4px;stroke-linejoin:round}
+#map .lbl{fill:var(--red);font-size:15px}
+#map .you circle{fill:none;stroke:var(--ink);stroke-width:2.5}#map .you .d{fill:var(--ink);stroke:none}#map .you text{fill:var(--ink)}
+#map .sc path,#map .nn path{fill:none;stroke:var(--ink);stroke-width:2}#map .sc text,#map .nn text{fill:var(--ink);text-anchor:middle}
+#map .mb{transition:transform 1.8s cubic-bezier(.3,.7,.4,1)}
+#map .mb rect{fill:var(--ink);stroke:var(--soft);stroke-width:2}
+#map .mb text{fill:var(--bg);stroke:none;text-anchor:middle;font:800 13px Archivo,"BIZ UDPGothic",sans-serif;font-stretch:112%}
+#map .mb.lead rect{fill:var(--red)}#map .mb.lead text{fill:#fff}#map .mb.stale{opacity:.4}
+.mcap{font-size:13px;color:var(--grey);margin-top:8px}
+</style>
+<main class="wrap main">
+  <section class="board" aria-label="停留所に向かっているバス">
+    <p class="demo" id="demoNote" hidden><b>サンプル表示</b>　<span id="demoMsg"></span></p>
+    <div id="rows"></div>
+    <p class="bmsg" id="bmsg" hidden></p>
+    <p class="orig" id="orig" hidden></p>
+  </section>
+  <section class="mapbox" aria-label="周辺マップ">
+    <div class="mh"><h2>周辺マップ</h2><button id="bFit" type="button">全体を表示</button></div>
+    <svg id="map" role="img" aria-label="停留所と、向かっているバスの位置"><g id="mBase"></g><g id="mBus"></g></svg>
+    <p class="mcap">濃い線はこの停留所へ向かう区間です。赤いバスは各系統でいちばん先に着くバスです。</p>
+  </section>
+</main>
+
+<style>
+.foot{border-top:3px solid var(--ink);padding-block:14px 40px;font-size:13px;color:var(--grey);display:grid;gap:6px}
+.foot a{color:inherit}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:6px;font-size:14px;z-index:9;max-width:calc(100% - 32px)}
+</style>
+<footer class="wrap foot">
+  <p>データ：東京都交通局／公共交通オープンデータセンター（都営バスのみ対応）。</p>
+  <p>「約○分」は道のりを平均時速12kmで割った目安です。渋滞や乗り降りで前後します。正確な情報は<a href="https://tobus.jp/" rel="noopener">都バスの公式運行情報</a>でも確認できます。</p>
+  <p>位置情報は端末の中で距離の計算に使い、停留所の検索には約100m単位に丸めた座標だけを送ります。保存するのは最後に選んだ停留所名だけです（この端末内）。</p>
+</footer>
+<div id="toast" role="status" hidden></div>
+
+<script>window.addEventListener('error',e=>{const n=document.getElementById('note');if(n){n.hidden=false;n.textContent='エラーが起きました：'+(e.message||'不明')}});</script>
+<script>
+{
+const API='https://api-public.odpt.org/api/v4/',OP='odpt.Operator:Toei',SPEED=200,LIVE=20,DEMO_T=2,KEY='busboard:last';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const z2h=s=>String(s??'').replace(/[０-９Ａ-Ｚａ-ｚ]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248)).replace(/[－‐]/g,'-').replace(/\u3000/g,' ').trim();
+const clean=s=>z2h(s).replace(/\s*[（(][ぁ-んァ-ヶー・\s]*[)）]\s*$/,'');
+const avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+const chunk=(a,n)=>{const o=[];for(let i=0;i<a.length;i+=n)o.push(a.slice(i,i+n));return o};
+const R=Math.PI/180;
+const dist=(a,b)=>Math.hypot((b.lon-a.lon)*R*Math.cos((a.lat+b.lat)/2*R),(b.lat-a.lat)*R)*6371000;
+const fmtD=m=>m<950?Math.max(10,Math.round(m/10)*10)+'m':(m/1000).toFixed(1)+'km';
+const fmtT=d=>d.toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+const OCC={Empty:'空いています',ManySeatsAvailable:'座席に余裕あり',FewSeatsAvailable:'座席わずか',StandingRoomOnly:'立ち客あり',CrushedStandingRoomOnly:'かなり混雑',Full:'満員',NotAcceptingPassengers:'乗車できません'};
+const occ=v=>v?OCC[String(v).split(/[:.]/).pop()]||'':'';
+const BUS='<svg viewBox="0 0 36 24" aria-hidden="true"><rect x="1" y="1" width="34" height="17" rx="4" fill="currentColor"/><rect class="w" x="5" y="4.5" width="6" height="5.5" rx="1"/><rect class="w" x="13" y="4.5" width="6" height="5.5" rx="1"/><rect class="w" x="21" y="4.5" width="6" height="5.5" rx="1"/><rect class="w" x="29.5" y="4.5" width="3.5" height="9" rx="1"/><circle class="wh" cx="9" cy="19" r="3.4" fill="currentColor"/><circle class="wh" cx="27" cy="19" r="3.4" fill="currentColor"/></svg>';
+
+const S={mode:'',me:null,stops:[],stop:null,pats:new Map(),groups:[],origins:[],buses:[],updated:null,left:0,every:LIVE,busy:false,loading:false,filter:'route',allAt:0,allEmpty:false,view:null,fitted:false,err:'',found:[],sim:[]};
+
+/* ---------- open data ---------- */
+const enc=v=>encodeURIComponent(v).replace(/%3A/gi,':').replace(/%2C/gi,',');
+async function get(path,params={}){
+  const url=API+path+'?'+Object.entries(params).map(([k,v])=>k+'='+enc(v)).join('&');
+  const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),15000);
+  try{const r=await fetch(url,{signal:ctl.signal,cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();return Array.isArray(j)?j:[]}
+  catch(e){throw new Error(e.name==='AbortError'?'タイムアウト':e.message||'通信エラー')}
+  finally{clearTimeout(t)}
+}
+const getIds=async(type,ids)=>(await Promise.all(chunk(ids,10).map(c=>get(type,{'owl:sameAs':c.join(',')})))).flat();
+
+function toStops(poles,ref){
+  const m=new Map();
+  for(const p of poles){
+    const ops=[].concat(p['odpt:operator']||[]);
+    if(ops.length&&!ops.includes(OP))continue;
+    const name=clean(p['odpt:note']||p['dc:title']||p.title?.ja||'');
+    if(!name||typeof p['geo:lat']!=='number')continue;
+    if(!m.has(name))m.set(name,{name,poles:[]});
+    m.get(name).poles.push({id:p['owl:sameAs'],lat:p['geo:lat'],lon:p['geo:long'],plat:p['odpt:platformNumber']||'',pats:p['odpt:busroutePattern']||[]});
+  }
+  return [...m.values()].map(s=>Object.assign(s,{lat:avg(s.poles.map(p=>p.lat)),lon:avg(s.poles.map(p=>p.lon)),dist:ref?Math.min(...s.poles.map(p=>dist(ref,p))):null})).sort((a,b)=>(a.dist??0)-(b.dist??0));
+}
+async function nearby(pt){
+  const lat=+pt.lat.toFixed(3),lon=+pt.lon.toFixed(3);
+  for(const radius of [600,1200,2500]){
+    const st=toStops(await get('places/odpt:BusstopPole',{lat,lon,radius}),pt);
+    if(st.length)return st;
+  }
+  return [];
+}
+function prep(p){
+  const title=z2h(p['dc:title']||''),sp=title.indexOf(' ');
+  const order=[...(p['odpt:busstopPoleOrder']||[])].sort((a,b)=>a['odpt:index']-b['odpt:index']);
+  return{id:p['owl:sameAs'],route:p['odpt:busroute']||'',title,code:sp>0?title.slice(0,sp):title,dest:sp>0?title.slice(sp+1):'',
+    stops:order.map(o=>({id:o['odpt:busstopPole'],name:clean(o['odpt:note']||'')})),shape:p['ug:region']?.coordinates||null};
+}
+function prepBus(r){
+  const P=S.pats.get(r['odpt:busroutePattern']);if(!P)return null;
+  return{id:r['owl:sameAs']||r['@id']||Math.random().toString(36),num:z2h(r['odpt:busNumber']||''),P,from:r['odpt:fromBusstopPole']||null,to:r['odpt:toBusstopPole']||null,
+    prog:r['odpt:progress'],ft:r['odpt:fromBusstopPoleTime']?Date.parse(r['odpt:fromBusstopPoleTime']):null,lat:r['geo:lat'],lon:r['geo:long'],occ:occ(r['odpt:occupancyStatus']),date:r['dc:date']?Date.parse(r['dc:date']):null};
+}
+async function fetchBuses(){
+  const ids=new Set(S.groups.flatMap(g=>g.mem.map(m=>m.P.id))),routes=[...new Set(S.groups.flatMap(g=>g.mem.map(m=>m.P.route)))].filter(Boolean);
+  if(!ids.size){S.buses=[];return}
+  let list=null;
+  if(S.filter==='route'&&routes.length){
+    try{list=(await Promise.all(chunk(routes,10).map(c=>get('odpt:Bus',{'odpt:operator':OP,'odpt:busroute':c.join(',')})))).flat()}catch(e){S.filter='all'}
+    if(list&&!list.some(r=>ids.has(r['odpt:busroutePattern']))&&Date.now()-S.allAt>300000){
+      S.allAt=Date.now();const all=await get('odpt:Bus',{'odpt:operator':OP});S.allEmpty=!all.length;
+      if(all.some(r=>ids.has(r['odpt:busroutePattern']))){S.filter='all';list=all}
+    }
+  }
+  if(!list){list=await get('odpt:Bus',{'odpt:operator':OP});S.allEmpty=!list.length}
+  if(list.length)S.allEmpty=false;
+  S.buses=list.filter(r=>ids.has(r['odpt:busroutePattern'])).map(prepBus).filter(Boolean);
+}
+
+/* ---------- where each bus is ---------- */
+function build(stop){
+  const mine=new Map(stop.poles.map(p=>[p.id,p])),g=new Map(),orig=new Set();
+  for(const id of new Set(stop.poles.flatMap(p=>p.pats))){
+    const P=S.pats.get(id);if(!P)continue;
+    P.stops.forEach((s,i)=>{
+      if(!mine.has(s.id))return;
+      if(i===0){orig.add(P.title);return}
+      const end=i===P.stops.length-1,key=P.title+'|'+s.id+(end?'|e':'');
+      if(!g.has(key))g.set(key,{key,code:P.code,dest:P.dest,title:P.title,plat:mine.get(s.id).plat,pole:mine.get(s.id),end,mem:[],rows:[]});
+      g.get(key).mem.push({P,t:i});
+    });
+  }
+  for(const x of g.values()){const b=x.mem.reduce((a,c)=>c.t>a.t?c:a);x.names=b.P.stops.slice(0,b.t+1).map(s=>s.name)}
+  S.groups=[...g.values()];
+  S.origins=[...orig].filter(t=>!S.groups.some(x=>x.title===t));
+}
+function locate(b){
+  const st=b.P.stops,idx=id=>id?st.reduce((a,s,i)=>s.id===id?a.concat(i):a,[]):[];
+  const F=idx(b.from),T=idx(b.to);
+  if(F.length&&T.length){
+    let best=null;for(const f of F)for(const t of T)if(t>f&&(!best||t-f<best[1]-best[0]))best=[f,t];
+    if(best){const p=typeof b.prog==='number'&&b.prog>=0&&b.prog<=1?b.prog:b.ft?(Date.now()-b.ft)/90000:.5;return{pos:best[0]+Math.min(.92,Math.max(.08,p))*(best[1]-best[0]),stop:false}}
+    return{pos:F[0]+.5,stop:false};
+  }
+  if(F.length)return{pos:F[0],stop:true};
+  if(T.length)return{pos:Math.max(0,T[0]-.2),stop:false};
+  return null;
+}
+function shp(P){
+  if(P._s!==undefined)return P._s;
+  const c=P.shape;if(!c||c.length<2)return P._s=null;
+  const kx=111320*Math.cos(c[0][1]*R),ky=110540,pts=c.map(([lo,la])=>[lo*kx,la*ky]),cum=[0];
+  for(let i=1;i<pts.length;i++)cum.push(cum[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));
+  return P._s={kx,ky,pts,cum,L:cum[cum.length-1]};
+}
+function along(s,lat,lon,expect){
+  const x=lon*s.kx,y=lat*s.ky,c=[];let min=1e12;
+  for(let i=1;i<s.pts.length;i++){
+    const[ax,ay]=s.pts[i-1],[bx,by]=s.pts[i],dx=bx-ax,dy=by-ay,l2=dx*dx+dy*dy;
+    const u=l2?Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/l2)):0,d=Math.hypot(x-ax-u*dx,y-ay-u*dy);
+    c.push([d,s.cum[i-1]+u*Math.sqrt(l2)]);if(d<min)min=d;
+  }
+  const near=c.filter(v=>v[0]<=min+60).sort((a,b)=>Math.abs(a[1]-expect)-Math.abs(b[1]-expect));
+  return{s:near[0][1],d:min};
+}
+function pointAt(s,d){let i=1;while(i<s.cum.length-1&&s.cum[i]<d)i++;const a=s.pts[i-1],c=s.pts[i],l=s.cum[i]-s.cum[i-1],u=l?Math.max(0,Math.min(1,(d-s.cum[i-1])/l)):0;return[(a[1]+(c[1]-a[1])*u)/s.ky,(a[0]+(c[0]-a[0])*u)/s.kx]}
+function remain(b,t,pos,pole){
+  const P=b.P,n=Math.max(1,P.stops.length-1),s=shp(P);
+  if(s&&pole){
+    const T=along(s,pole.lat,pole.lon,s.L*t/n).s;
+    if(typeof b.lat==='number'&&typeof b.lon==='number'){
+      const B=along(s,b.lat,b.lon,Math.min(T,s.L*pos/n));
+      if(B.d<250&&B.s<=T+40)return Math.max(0,T-B.s);
+    }
+    return Math.max(0,(t-pos)*T/Math.max(1,t));
+  }
+  return Math.max(0,(t-pos)*380);
+}
+function compute(){
+  const now=Date.now();
+  for(const g of S.groups){
+    g.rows=[];
+    for(const b of S.buses){
+      const ts=g.mem.filter(m=>m.P===b.P).map(m=>m.t);if(!ts.length)continue;
+      const L=locate(b);if(!L)continue;
+      const t=ts.filter(v=>v>=L.pos-1e-6).sort((a,c)=>a-c)[0];if(t===undefined)continue;
+      const k=Math.floor(L.pos+1e-6),N=t-k,at=L.stop&&L.pos-k<1e-6,st=b.P.stops,here=at&&N===0;
+      const rem=here?0:remain(b,t,L.pos,g.pole);
+      let lat=b.lat,lon=b.lon;
+      if(typeof lat!=='number'||typeof lon!=='number'){const s=shp(b.P);lat=lon=null;if(s){const T=along(s,g.pole.lat,g.pole.lon,s.L*t/Math.max(1,st.length-1)).s;[lat,lon]=pointAt(s,Math.max(0,T-rem))}}
+      g.rows.push({b,N,at,rem,lat,lon,away:t-L.pos,eta:here?0:rem/SPEED,
+        label:at?(N===0?'到着しています':N+'つ前に停車中'):N<=1?'まもなく到着':N+'つ前を発車',
+        where:at?(st[k]?.name||''):(st[k]?.name||'')+' → '+(st[k+1]?.name||''),
+        stale:!!b.date&&now-b.date>180000});
+    }
+    g.rows.sort((a,c)=>a.eta-c.eta||a.away-c.away);
+  }
+  S.groups.sort((a,c)=>(a.end-c.end)||(!a.rows.length-!c.rows.length)||((a.rows[0]?.eta??1e9)-(c.rows[0]?.eta??1e9))||a.title.localeCompare(c.title,'ja'));
+}
+
+/* ---------- drawing ---------- */
+function drawStatus(){
+  const live=S.mode==='live';
+  $('pillTxt').textContent=live?'LIVE':S.mode==='demo'?'サンプル':'準備中';
+  $('pill').classList.toggle('on',live||S.mode==='demo');
+  $('stat').textContent=S.updated&&S.stop?fmtT(S.updated)+' 更新':'';
+  $('pill').title=S.stop&&S.updated?Math.max(0,S.left)+'秒後に更新（タップで今すぐ更新）':'';
+  $('prog').firstElementChild.style.width=(S.stop&&S.updated?Math.max(0,S.left)/S.every*100:0)+'%';
+}
+function drawHead(){
+  const s=S.stop,pl=s?[...new Set(s.poles.map(p=>p.plat).filter(Boolean))].sort((a,b)=>a-b):[];
+  $('kick').textContent=S.mode==='demo'?'サンプルの停留所':s?(s.dist!=null?'現在地の近くの停留所':'選んだ停留所'):'停留所';
+  $('stopName').textContent=s?s.name:S.mode==='live'?'現在地を確認しています':'準備しています';
+  const codes=new Set(S.groups.map(g=>g.code));
+  $('stopMeta').textContent=s?[s.dist!=null?'現在地から約'+fmtD(s.dist):'',pl.length?'のりば '+pl.join('・'):'',codes.size?codes.size+'系統':''].filter(Boolean).join(' · '):'';
+  $('chips').innerHTML='<button type="button" class="chip act" data-a="here">現在地</button>'+S.stops.slice(0,8).map((x,i)=>`<button type="button" class="chip${x===s?' on':''}" data-i="${i}">${esc(x.name)}${x.dist!=null?`<small>${fmtD(x.dist)}</small>`:''}</button>`).join('')+'<button type="button" class="chip" data-a="find">停留所を検索</button>';
+}
+function makeRow(g,K){
+  const el=document.createElement('article'),t=g.names.length-1,st=Math.max(0,t-K),n=t-st;
+  const tall=Math.min(7,Math.max(2,...g.names.slice(st).map(s=>[...s].length)));
+  el.className='row'+(g.end?' end':'');el.dataset.k=g.key;el.dataset.kk=K;el.dataset.st=st;
+  el.innerHTML=`<div class="rh"><span class="code">${esc(g.code)}</span><span class="dest">${esc(g.dest||g.title)}</span>${g.end?'<span class="tag">この停留所止まり</span>':''}${g.plat?`<span class="plat">のりば ${esc(g.plat)}</span>`:''}</div>
+<div class="big"><p class="t"><small class="pre">約</small><b class="n num"></b><small class="unit">分</small></p><p class="s"></p><p class="x"></p></div>
+<div class="track"><div class="fleet"></div><ol class="line" style="height:${16+tall*13.5}px">${g.names.slice(st).map((nm,i)=>`<li style="left:${n?(i/n*100).toFixed(2):100}%"${i===n?' class="me"':''}><i></i><b>${esc(nm.length>7?nm.slice(0,6)+'…':nm)}</b></li>`).join('')}</ol><p class="more"></p></div>
+<details class="list"><summary></summary><ul></ul></details>`;
+  return el;
+}
+function updRow(el,g){
+  const r=g.rows,f=r[0],t=g.names.length-1,st=+el.dataset.st,n=t-st,q=s=>el.querySelector(s);
+  el.classList.toggle('soon',!!f&&f.N<=1&&!g.end);
+  el.classList.toggle('none',!f);
+  const nEl=q('.n'),pre=q('.pre'),unit=q('.unit');
+  if(!f){nEl.textContent='—';nEl.classList.remove('w');pre.hidden=unit.hidden=true;q('.s').textContent='接近中のバスなし';q('.x').textContent=''}
+  else{
+    const here=f.eta===0,soon=!here&&f.eta<.75;
+    nEl.textContent=here?'到着':soon?'すぐ':String(Math.min(99,Math.round(f.eta)));
+    nEl.classList.toggle('w',here||soon);pre.hidden=unit.hidden=here||soon;
+    q('.s').textContent=f.label;
+    q('.x').textContent=[here?'':'あと'+fmtD(f.rem),f.b.occ,f.stale?'位置が古い':''].filter(Boolean).join('\n');
+  }
+  const fleet=q('.fleet'),m=fleet._m||(fleet._m=new Map()),seen=new Set(),off=[];
+  r.forEach((x,i)=>{
+    const xp=n?(t-x.away-st)/n*100:100;
+    if(xp<-1){off.push(x);return}
+    let b=m.get(x.b.id);
+    if(!b){b=document.createElement('button');b.type='button';b.className='bus';b.innerHTML=BUS;b.style.left=xp+'%';fleet.append(b);m.set(x.b.id,b)}
+    b.style.left=Math.max(0,Math.min(100,xp)).toFixed(2)+'%';
+    b.classList.toggle('lead',i===0&&!g.end);b.classList.toggle('stale',x.stale);
+    b.setAttribute('aria-label',`${g.code} ${x.label}、約${fmtD(x.rem)}`);
+    seen.add(x.b.id);
+  });
+  m.forEach((b,id)=>{if(!seen.has(id)){b.remove();m.delete(id)}});
+  q('.more').textContent=off.length?`◀ ${off.length===1?'もう1台':'ほか'+off.length+'台'}：${off[0].N}つ前${off.length>1?'から':''}`:'';
+  q('summary').textContent=`向かっているバス ${r.length}台`;
+  q('ul').innerHTML=r.length?r.map(x=>`<li><b>${esc(x.label)}</b> ${esc(x.where)} · ${x.eta===0?'到着':x.eta<.75?'すぐ':'約'+Math.round(x.eta)+'分'} · ${fmtD(x.rem)}${x.b.num?' · 車両 '+esc(x.b.num):''}${x.b.occ?' · '+esc(x.b.occ):''}${x.stale?' · 位置が古い':''}</li>`).join(''):'<li>いまこの系統で向かっているバスはありません</li>';
+}
+function drawBoard(){
+  const box=$('rows'),W=box.clientWidth||340,K=Math.max(4,Math.min(9,Math.floor((W-112)/42)));
+  const msg=!S.stop?'':S.err?S.err:S.loading?'系統を読み込んでいます…':!S.groups.length?'この停留所に向かう系統が見つかりませんでした。':S.allEmpty&&!S.groups.some(g=>g.rows.length)?'いま運行中の都営バスはありません（深夜・早朝など）。':'';
+  $('bmsg').textContent=msg;$('bmsg').hidden=!msg;
+  const have=new Map([...box.children].map(e=>[e.dataset.k,e]));let prev=null;
+  for(const g of S.loading?[]:S.groups){
+    let el=have.get(g.key);
+    if(el&&el.dataset.kk!=K){el.remove();el=null}
+    if(!el)el=makeRow(g,K);
+    have.delete(g.key);
+    const want=prev?prev.nextElementSibling:box.firstElementChild;
+    if(el!==want)box.insertBefore(el,want);
+    updRow(el,g);prev=el;
+  }
+  have.forEach(e=>e.remove());
+  const o=$('orig');o.textContent=S.origins.length?'この停留所が始発の系統：'+S.origins.join('、')+'（始発のため接近表示はありません）':'';o.hidden=!S.origins.length||S.loading;
+}
+function fitView(){
+  const s=S.stop,pts=[];let far=400;
+  if(S.me)pts.push(S.me);
+  for(const g of S.groups){if(g.end)continue;const x=g.rows[0];if(x&&typeof x.lat==='number')pts.push(x)}
+  for(const p of pts){const d=dist(s,p);if(d<4000)far=Math.max(far,d)}
+  return{half:Math.min(2600,far*1.18)};
+}
+function drawBase(){
+  const svg=$('map'),base=$('mBase'),s=S.stop,W=Math.round(svg.clientWidth||340),H=Math.round(Math.min(460,Math.max(280,W*.82)));
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.style.height=H+'px';
+  if(!s){base.innerHTML='';S.mp=null;return}
+  const half=S.view?.half||700,kx=111320*Math.cos(s.lat*R),ky=110540,sc=Math.min(W,H)/2/half;
+  const X=lo=>W/2+(lo-s.lon)*kx*sc,Y=la=>H/2-(la-s.lat)*ky*sc,P2=(la,lo)=>X(lo).toFixed(1)+','+Y(la).toFixed(1);
+  S.mp={X,Y};
+  let h='';const done=new Set();
+  for(const g of S.groups)for(const{P}of g.mem){if(done.has(P.id)||!P.shape)continue;done.add(P.id);h+=`<polyline class="rt" points="${P.shape.map(c=>P2(c[1],c[0])).join(' ')}"/>`}
+  for(const g of S.groups){
+    if(g.end)continue;const m=g.mem.reduce((a,c)=>c.t>a.t?c:a),sp=shp(m.P);if(!sp)continue;
+    const T=along(sp,g.pole.lat,g.pole.lon,sp.L*m.t/Math.max(1,m.P.stops.length-1)).s,pts=[];
+    m.P.shape.forEach((c,i)=>{if(sp.cum[i]<=T&&sp.cum[i]>=T-2000)pts.push(P2(c[1],c[0]))});
+    pts.push(P2(g.pole.lat,g.pole.lon));
+    if(pts.length>1)h+=`<polyline class="ap" points="${pts.join(' ')}"/>`;
+  }
+  for(const o of S.stops)if(o!==s)h+=`<circle class="ot" cx="${X(o.lon).toFixed(1)}" cy="${Y(o.lat).toFixed(1)}" r="4.5"/>`;
+  if(S.me)h+=`<g class="you" transform="translate(${X(S.me.lon).toFixed(1)},${Y(S.me.lat).toFixed(1)})"><circle r="9"/><circle class="d" r="3.5"/><text x="-12" y="22" text-anchor="end">現在地</text></g>`;
+  for(const p of s.poles)h+=`<circle class="pole" cx="${X(p.lon).toFixed(1)}" cy="${Y(p.lat).toFixed(1)}" r="5.5"/>`;
+  h+=`<text class="lbl" x="${(X(s.lon)+12).toFixed(1)}" y="${(Y(s.lat)-12).toFixed(1)}">${esc(s.name)}</text>`;
+  const sv=[50,100,200,300,500,1000,2000].find(v=>v*sc>=W*.16)||2000,sl=sv*sc;
+  h+=`<g class="sc" transform="translate(14,${H-14})"><path d="M0,-7V0H${sl.toFixed(1)}V-7"/><text x="${(sl/2).toFixed(1)}" y="-11">${sv>=1000?sv/1000+'km':sv+'m'}</text></g>`;
+  h+=`<g class="nn" transform="translate(${W-20},14)"><path d="M0,22V2M-5,8L0,2L5,8"/><text y="38">N</text></g>`;
+  base.innerHTML=h;
+}
+function drawBuses(){
+  const layer=$('mBus'),M=S.mp,m=layer._m||(layer._m=new Map()),seen=new Set();
+  if(M&&S.stop)for(const g of S.groups)if(!g.end)g.rows.forEach((x,i)=>{
+    const b=x.b;if(seen.has(b.id)||typeof x.lat!=='number'||typeof x.lon!=='number')return;seen.add(b.id);
+    const tr=`translate(${M.X(x.lon).toFixed(1)}px,${M.Y(x.lat).toFixed(1)}px)`;
+    let e=m.get(b.id);
+    if(!e){e=document.createElementNS('http://www.w3.org/2000/svg','g');const w=16+[...g.code].length*9;e.innerHTML=`<rect x="${-w/2}" y="-11" width="${w}" height="22" rx="11"/><text y="5">${esc(g.code)}</text>`;e.style.transform=tr;layer.append(e);m.set(b.id,e)}
+    e.setAttribute('class','mb'+(i===0&&!g.end?' lead':'')+(x.stale?' stale':''));
+    e.style.transform=tr;
+  });
+  m.forEach((e,id)=>{if(!seen.has(id)){e.remove();m.delete(id)}});
+}
+const drawMap=()=>{drawBase();drawBuses()};
+const render=()=>{drawBoard();drawBuses();drawStatus()};
+function fitOnce(){if(S.fitted||!S.groups.some(g=>g.rows.length))return;S.fitted=true;S.view=fitView();drawBase()}
+function after(){S.left=S.every;compute();fitOnce();render()}
+let tt;const toast=m=>{const e=$('toast');e.textContent=m;e.hidden=false;clearTimeout(tt);tt=setTimeout(()=>e.hidden=true,2800)};
+const note=m=>{const e=$('note');e.textContent=m;e.hidden=!m};
+const save=v=>{try{localStorage.setItem(KEY,JSON.stringify(v))}catch(e){}};
+const load=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){return null}};
+
+/* ---------- flow ---------- */
+async function pick(stop){
+  Object.assign(S,{stop,groups:[],origins:[],buses:[],view:null,fitted:false,err:'',loading:true});
+  if(S.mode==='live')save({name:stop.name,lat:stop.lat,lon:stop.lon});
+  drawHead();drawBoard();drawMap();drawStatus();
+  try{
+    if(S.mode==='live'){
+      const need=[...new Set(stop.poles.flatMap(p=>p.pats))].filter(id=>!S.pats.has(id));
+      if(need.length)(await getIds('odpt:BusroutePattern',need)).forEach(p=>S.pats.set(p['owl:sameAs'],prep(p)));
+    }
+    if(S.stop!==stop)return;
+    build(stop);S.loading=false;drawHead();drawMap();
+    if(S.mode==='live')await tick();else{demoStep(0);after()}
+  }catch(e){S.loading=false;S.err='系統データを読み込めませんでした（'+e.message+'）。';render()}
+}
+async function tick(){
+  if(S.busy||!S.stop||S.loading)return;
+  S.busy=true;const stop=S.stop;
+  try{await fetchBuses();S.updated=new Date();S.every=LIVE;S.err=''}
+  catch(e){S.every=Math.min(120,(S.every||LIVE)*2);S.err='バスの位置を取得できませんでした（'+e.message+'）。'+S.every+'秒後にもう一度試します。'}
+  finally{S.busy=false}
+  if(S.stop===stop)after();
+}
+const where=()=>new Promise((ok,ng)=>{
+  if(!navigator.geolocation)return ng(new Error('この端末では位置情報が使えません'));
+  navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lon:p.coords.longitude}),e=>ng(new Error(e.code===1?'位置情報の利用が許可されていません':'現在地を取得できませんでした')),{enableHighAccuracy:true,timeout:12000,maximumAge:30000});
+});
+async function useHere(){
+  if(S.mode!=='live')return toast('サンプル表示では現在地を使えません');
+  note('現在地を確認しています…');
+  try{
+    S.me=await where();
+    const st=await nearby(S.me);
+    if(!st.length){note('近くに都営バスの停留所が見つかりませんでした（都営バスのみ対応）。停留所名で検索できます。');$('find').hidden=false;return}
+    note('');S.stops=st;await pick(st[0]);
+  }catch(e){
+    $('find').hidden=false;note(e.message+'。停留所名で検索するか、主要な駅から選んでください。');
+    const last=load();
+    if(last&&!S.stop){try{const st=await nearby(last);const hit=st.find(x=>x.name===last.name)||st[0];if(hit){st.forEach(x=>x.dist=null);S.stops=st;note(e.message+'。前回の停留所を表示しています。');await pick(hit)}}catch(err){}}
+  }
+}
+async function search(text){
+  const box=$('found'),q=text.trim();if(!q)return;
+  if(S.mode!=='live')return toast('サンプル表示では検索できません');
+  box.innerHTML='<p class="hint">検索しています…</p>';
+  try{
+    let res=[];
+    for(const t of new Set([q,q.replace(/(駅前|駅)$/,'')+'駅前',q+'駅'])){res=toStops(await get('odpt:BusstopPole',{'odpt:operator':OP,'dc:title':t}),S.me);if(res.length)break}
+    S.found=res;
+    box.innerHTML=res.length?res.map((x,i)=>`<button type="button" data-i="${i}">${esc(x.name)} <small>のりば${x.poles.length}か所${x.dist!=null?' · '+fmtD(x.dist):''}</small></button>`).join(''):'<p class="hint">見つかりませんでした。都営バスの停留所名を正確に入れてください（例：新橋駅前、渋谷駅前）。</p>';
+  }catch(e){box.innerHTML=`<p class="hint">検索できませんでした（${esc(e.message)}）</p>`}
+}
+
+/* ---------- sample (inside Claude, or offline) ---------- */
+const DEMO={me:[35.67262,139.79508],stop:'門前仲町',
+  poles:{MN7:['7',35.672592,139.794104],MN3:['3',35.672184,139.79562],MN2:['2',35.672039,139.794775]},
+  near:[['門前仲町二丁目',35.673882,139.795978],['不動尊前',35.671379,139.79694],['永代二丁目',35.673274,139.792607],['越中島',35.669887,139.792269]],
+  lines:[
+    ['A','東22 東京駅丸の内北口行','MN7',[['江東区役所前',35.672445,139.816397],['東陽町駅前',35.669422,139.815811],['東陽操車所前',35.669319,139.813518],['東陽三丁目',35.669242,139.811608],['木場駅前',35.669304,139.806562],['木場二丁目',35.66942,139.803438],['富岡一丁目',35.670077,139.799886],['不動尊前',35.671379,139.79694],['門前仲町',35.672592,139.794104],['永代二丁目',35.673274,139.792607]]],
+    ['B','東22 錦糸町駅前行','MN3',[['呉服橋',35.684126,139.769273],['日本橋',35.68233,139.774471],['兜町',35.68104,139.777683],['茅場町',35.679742,139.780797],['新川一丁目',35.678374,139.783148],['永代橋',35.677162,139.785237],['佐賀一丁目',35.675592,139.789545],['永代二丁目',35.67361,139.792404],['門前仲町',35.672184,139.79562],['不動尊前',35.67125,139.797789]]],
+    ['C','門33 豊海水産埠頭行','MN2',[['森下駅前',35.687618,139.79839],['高橋',35.68513,139.798574],['清澄白河駅前',35.682577,139.798834],['清澄庭園前',35.680319,139.799118],['平野一丁目',35.678894,139.798684],['深川二丁目',35.676814,139.796991],['深川一丁目',35.675528,139.796335],['門前仲町二丁目',35.673882,139.795978],['門前仲町',35.672039,139.794775],['越中島',35.669887,139.792269]]]
+  ],
+  fleet:[['A',4,'A-102','Empty'],['A',.4,'A-215','ManySeatsAvailable'],['B',6.55,'B-031','FewSeatsAvailable'],['B',1,'B-118','ManySeatsAvailable'],['C',5.2,'C-207','StandingRoomOnly']]};
+function demo(msg){
+  S.mode='demo';S.every=DEMO_T;S.left=DEMO_T;
+  $('demoNote').hidden=false;$('demoMsg').textContent=msg;
+  const poles=Object.entries(DEMO.poles).map(([id,[plat,lat,lon]])=>({id,plat,lat,lon,pats:[]}));
+  for(const[L,title,pid,list]of DEMO.lines){
+    const sp=title.indexOf(' '),t=list.findIndex(x=>x[0]===DEMO.stop);
+    const stops=list.map((x,i)=>({id:i===t?pid:L+i,name:x[0],lat:x[1],lon:x[2]}));
+    const P={id:'demo.'+L,route:'demo.'+title.slice(0,sp),title,code:title.slice(0,sp),dest:title.slice(sp+1),stops,shape:stops.map(s=>[s.lon,s.lat]),target:t};
+    S.pats.set(P.id,P);poles.find(p=>p.id===pid).pats.push(P.id);
+  }
+  S.me={lat:DEMO.me[0],lon:DEMO.me[1]};
+  const main={name:DEMO.stop,poles,lat:avg(poles.map(p=>p.lat)),lon:avg(poles.map(p=>p.lon))};
+  main.dist=Math.min(...poles.map(p=>dist(S.me,p)));
+  S.stops=[main,...DEMO.near.map(([name,lat,lon])=>({name,lat,lon,poles:[{id:name,lat,lon,plat:'',pats:[]}],dist:dist(S.me,{lat,lon}),demoOnly:true}))].sort((a,b)=>a.dist-b.dist);
+  S.sim=DEMO.fleet.map(([L,pos,num,o])=>({P:S.pats.get('demo.'+L),pos,dwell:0,num,occ:OCC[o]}));
+  pick(main);
+}
+function demoStep(dt){
+  for(const v of S.sim){
+    if(v.dwell>0){v.dwell-=dt;continue}
+    const before=Math.floor(v.pos+1e-9);v.pos+=dt/26;
+    if(Math.floor(v.pos+1e-9)>before&&dt){v.pos=before+1;v.dwell=6}
+    if(v.pos>v.P.target+.6){v.pos=0;v.dwell=4}
+  }
+  const now=Date.now();
+  S.buses=S.sim.map((v,i)=>{
+    const st=v.P.stops,k=Math.min(st.length-1,Math.floor(v.pos+1e-9)),f=v.pos-k,stopped=v.dwell>0||f<1e-6,a=st[k],b=st[Math.min(k+1,st.length-1)],u=stopped?0:f;
+    return{id:'demo'+i,num:v.num,P:v.P,from:a.id,to:stopped?null:b.id,prog:stopped?null:f,lat:a.lat+(b.lat-a.lat)*u,lon:a.lon+(b.lon-a.lon)*u,occ:v.occ,date:now};
+  });
+  S.updated=new Date();
+}
+
+/* ---------- events ---------- */
+$('chips').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.a==='here')return useHere();
+  if(b.dataset.a==='find'){const f=$('find');f.hidden=!f.hidden;if(!f.hidden)$('q').focus();return}
+  const st=S.stops[+b.dataset.i];if(!st)return;
+  if(st.demoOnly)return toast('サンプルでは門前仲町だけ表示できます');
+  pick(st);
+});
+$('ff').addEventListener('submit',e=>{e.preventDefault();search($('q').value)});
+$('found').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;const st=S.found[+b.dataset.i];if(!st)return;
+  S.stops=[st,...S.stops.filter(x=>x.name!==st.name)];$('find').hidden=true;note('');pick(st);
+});
+$('picks').addEventListener('click',async e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(S.mode!=='live')return toast('サンプル表示では選べません');
+  try{
+    const st=await nearby({lat:+b.dataset.lat,lon:+b.dataset.lon});
+    if(!st.length)return note('近くに都営バスの停留所が見つかりませんでした');
+    st.forEach(x=>x.dist=S.me?Math.min(...x.poles.map(p=>dist(S.me,p))):null);
+    S.stops=st;$('find').hidden=true;note('');pick(st[0]);
+  }catch(err){note('読み込めませんでした（'+err.message+'）')}
+});
+$('pill').addEventListener('click',()=>{if(!S.stop||S.loading)return;if(S.mode==='live')tick();else{demoStep(DEMO_T);after()}});
+$('bFit').addEventListener('click',()=>{if(!S.stop)return;S.view=fitView();S.fitted=true;drawMap()});
+$('rows').addEventListener('click',e=>{const b=e.target.closest('.bus');if(b)b.closest('.row').querySelector('details').open=true});
+setInterval(()=>{
+  if(document.hidden||!S.stop||S.loading||S.busy)return;
+  S.left--;
+  if(S.left<=0){if(S.mode==='live')tick();else if(S.mode==='demo'){demoStep(DEMO_T);after()}}
+  else drawStatus();
+},1000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.mode==='live'&&S.stop&&S.updated&&Date.now()-S.updated>LIVE*1000)tick()});
+let mw=0,rw=0;
+const mapRO=new ResizeObserver(()=>{const w=$('map').clientWidth;if(w!==mw){mw=w;drawMap()}});mapRO.observe($('map'));
+const rowRO=new ResizeObserver(()=>{const w=$('rows').clientWidth;if(w!==rw){rw=w;drawBoard()}});rowRO.observe($('rows'));
+
+async function start(hot){
+  if(hot&&hot.q)$('q').value=hot.q;
+  window.claude?.hot?.snapshot?.(()=>({q:$('q').value}));
+  if(window.claude)return demo('Claudeの画面の中では現在地と外部データが使えないため、門前仲町を例にバスの動きを再現しています（実際の運行ではありません）。');
+  S.mode='live';drawHead();drawStatus();
+  try{await get('odpt:BusstopPole',{'owl:sameAs':'odpt.BusstopPole:Toei.MonzenNakacho.1544.7'})}
+  catch(e){return demo('オープンデータに接続できなかったため、門前仲町を例にサンプルの動きを表示しています（'+e.message+'）。')}
+  useHere();
+}
+let started=false;const go=d=>{if(started)return;started=true;start(d||{}).catch(e=>note('起動できませんでした：'+e.message))};
+const hh=window.claude&&window.claude.hot;
+if(hh&&typeof hh.ready==='function'){try{hh.ready(go)}catch(e){}setTimeout(()=>go(hh.data),1200)}else go(hh&&hh.data);
+}
+</script>
+</body>
+</html>
