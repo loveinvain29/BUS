@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>バス接近ボード</title>
-<meta name="claude:search" content="現在地のいちばん近い都営バスの停留所を探し、そこへ向かってくるバスを系統ごとの停留所の帯と簡易マップで見せるアプリ。バスは帯の上を停留所へ向かって動き、何つ前か・あと何分かの目安を大きな数字で表示する。白地に黒と赤の時刻表風デザイン。バス接近表示、バスロケーション、運行状況アプリの一種。">
+<meta name="claude:search" content="現在地のいちばん近い都営バスの停留所を探し、そこへ向かってくるバスを系統ごとの停留所の帯と簡易マップで見せるアプリ。バスは帯の上を停留所へ向かって動き、何つ前か・あと何分かの目安を大きな数字で表示する。始発の停留所では時刻表から次に出るバスの時刻も表示する。白地に黒と赤の時刻表風デザイン。バス接近表示、バスロケーション、運行状況アプリの一種。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=BIZ+UDPGothic:wght@400;700&display=swap">
@@ -98,6 +98,12 @@ h1{font-size:clamp(34px,9vw,52px);line-height:1.05;margin:4px 0 6px;font-weight:
 .demo b{color:var(--red)}
 .bmsg{font-size:15px;padding:14px 0;color:var(--grey)}
 .orig{font-size:13px;color:var(--grey);padding:10px 0;border-top:1px solid var(--line)}
+.deps{border-top:3px solid var(--ink);margin-top:6px;padding-top:10px}
+.deps h3{margin:0 0 2px;font-size:17px}.deps .sub{font-size:13px;color:var(--grey);margin-bottom:6px}
+.dep{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:10px 0;border-top:1px solid var(--line)}
+.dep .nx{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px}
+.dep .nx b{font-size:30px;line-height:1}.dep .nx small{font-size:14px;font-weight:700;margin-left:6px}
+.dep .nx span{font-size:17px;color:var(--grey)}.dep.soon .nx b,.dep.soon .nx small{color:var(--red)}
 .row{display:grid;grid-template-columns:100px minmax(0,1fr);column-gap:12px;border-top:1px solid var(--line);padding:12px 0 0}
 #rows>.row:first-child{border-top:3px solid var(--ink)}
 .rh{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-bottom:8px}
@@ -161,6 +167,7 @@ h1{font-size:clamp(34px,9vw,52px);line-height:1.05;margin:4px 0 6px;font-weight:
     <div id="rows"></div>
     <p class="bmsg" id="bmsg" hidden></p>
     <p class="orig" id="orig" hidden></p>
+    <div class="deps" id="deps" hidden></div>
   </section>
   <section class="mapbox" aria-label="周辺マップ">
     <div class="mh"><h2>周辺マップ</h2><button id="bFit" type="button">全体を表示</button></div>
@@ -199,7 +206,7 @@ const OCC={Empty:'空いています',ManySeatsAvailable:'座席に余裕あり'
 const occ=v=>v?OCC[String(v).split(/[:.]/).pop()]||'':'';
 const BUS='<svg viewBox="0 0 36 24" aria-hidden="true"><rect x="1" y="1" width="34" height="17" rx="4" fill="currentColor"/><rect class="w" x="5" y="4.5" width="6" height="5.5" rx="1"/><rect class="w" x="13" y="4.5" width="6" height="5.5" rx="1"/><rect class="w" x="21" y="4.5" width="6" height="5.5" rx="1"/><rect class="w" x="29.5" y="4.5" width="3.5" height="9" rx="1"/><circle class="wh" cx="9" cy="19" r="3.4" fill="currentColor"/><circle class="wh" cx="27" cy="19" r="3.4" fill="currentColor"/></svg>';
 
-const S={mode:'',me:null,stops:[],stop:null,pats:new Map(),groups:[],origins:[],buses:[],updated:null,left:0,every:LIVE,busy:false,loading:false,filter:'route',allAt:0,allEmpty:false,view:null,fitted:false,err:'',found:[],sim:[]};
+const S={mode:'',me:null,stops:[],stop:null,pats:new Map(),groups:[],origins:[],buses:[],updated:null,left:0,every:LIVE,busy:false,loading:false,filter:'route',allAt:0,allEmpty:false,view:null,fitted:false,err:'',found:[],sim:[],deps:[],cals:new Map()};
 
 /* ---------- open data ---------- */
 const enc=v=>encodeURIComponent(v).replace(/%3A/gi,':').replace(/%2C/gi,',');
@@ -220,7 +227,7 @@ function toStops(poles,ref){
     const name=clean(p['odpt:note']||p['dc:title']||p.title?.ja||'');
     if(!name||typeof p['geo:lat']!=='number')continue;
     if(!m.has(name))m.set(name,{name,poles:[]});
-    m.get(name).poles.push({id:p['owl:sameAs'],lat:p['geo:lat'],lon:p['geo:long'],plat:p['odpt:platformNumber']||'',pats:p['odpt:busroutePattern']||[]});
+    m.get(name).poles.push({id:p['owl:sameAs'],lat:p['geo:lat'],lon:p['geo:long'],plat:p['odpt:platformNumber']||'',pats:p['odpt:busroutePattern']||[],tts:p['odpt:busstopPoleTimetable']||[]});
   }
   return [...m.values()].map(s=>Object.assign(s,{lat:avg(s.poles.map(p=>p.lat)),lon:avg(s.poles.map(p=>p.lon)),dist:ref?Math.min(...s.poles.map(p=>dist(ref,p))):null})).sort((a,b)=>(a.dist??0)-(b.dist??0));
 }
@@ -340,6 +347,43 @@ function compute(){
   S.groups.sort((a,c)=>(a.end-c.end)||(!a.rows.length-!c.rows.length)||((a.rows[0]?.eta??1e9)-(c.rows[0]?.eta??1e9))||a.title.localeCompare(c.title,'ja'));
 }
 
+/* ---------- departures from origin stops ---------- */
+const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const hm=d=>String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+async function loadDeps(stop){
+  const origin=new Set();
+  for(const p of stop.poles)for(const id of p.pats){const P=S.pats.get(id);if(P&&P.stops[0]&&P.stops[0].id===p.id)origin.add(id)}
+  if(!origin.size){S.deps=[];return}
+  const poles=stop.poles.filter(p=>p.pats.some(id=>origin.has(id)));
+  const ids=[...new Set(poles.flatMap(p=>p.tts||[]))];if(!ids.length){S.deps=[];return}
+  const tts=await getIds('odpt:BusstopPoleTimetable',ids);
+  const need=[...new Set(tts.map(t=>t['odpt:calendar']).filter(c=>c&&!S.cals.has(c)))];
+  if(need.length)(await getIds('odpt:Calendar',need)).forEach(c=>S.cals.set(c['owl:sameAs'],c));
+  const now=new Date(),today=ymd(now),wd=now.getDay(),dtype=wd===0?'休日':wd===6?'土曜':'平日';
+  const on=t=>{const c=S.cals.get(t['odpt:calendar']);if(c&&Array.isArray(c['odpt:day'])&&c['odpt:day'].length)return c['odpt:day'].includes(today);return((c&&c['dc:title'])||String(t['dc:title']||'').split(':').pop())===dtype};
+  const base=new Date(now);base.setHours(0,0,0,0);const g=new Map();
+  for(const t of tts){
+    if(!on(t))continue;const pole=stop.poles.find(p=>p.id===t['odpt:busstopPole']);
+    for(const o of t['odpt:busstopPoleTimetableObject']||[]){
+      const P=S.pats.get(o['odpt:busroutePattern']);if(!P||!origin.has(P.id))continue;
+      const[h,m]=String(o['odpt:departureTime']||'').split(':').map(Number);if(!Number.isFinite(h)||!Number.isFinite(m))continue;
+      const key=P.title+'|'+(pole?.plat||'');
+      if(!g.has(key))g.set(key,{code:P.code,dest:P.dest||z2h(o['odpt:destinationSign']||''),plat:pole?.plat||'',times:new Set()});
+      g.get(key).times.add(base.getTime()+((h+(o['odpt:isMidnight']&&h<12?24:0))*60+m)*60000);
+    }
+  }
+  S.deps=[...g.values()].map(x=>({...x,times:[...x.times].sort((a,b)=>a-b)}));
+}
+function drawDeps(){
+  const box=$('deps'),now=Date.now();
+  if(!S.stop||S.loading||!S.deps.length){box.hidden=true;box.innerHTML='';return}
+  const rows=S.deps.map(x=>({...x,next:x.times.filter(t=>t>=now-30000).slice(0,3)})).sort((a,b)=>(a.next[0]??9e15)-(b.next[0]??9e15));
+  box.innerHTML='<h3>この停留所から出発するバス</h3><p class="sub">始発の停留所なので、時刻表の次発を表示しています</p>'+rows.map(x=>{
+    const f=x.next[0],mins=f?Math.max(0,Math.round((f-now)/60000)):null;
+    return `<div class="dep${f&&mins<=5?' soon':''}"><span class="code">${esc(x.code)}</span><span class="dest">${esc(x.dest)}</span>${x.plat?`<span class="plat">のりば ${esc(x.plat)}</span>`:''}<p class="nx">${f?`<b class="num">${hm(new Date(f))}</b><small>${mins===0?'まもなく発車':'あと'+mins+'分'}</small>${x.next.slice(1).map(t=>`<span class="num">${hm(new Date(t))}</span>`).join('')}`:'<span>本日の運行は終了しました</span>'}</p></div>`}).join('');
+  box.hidden=false;
+}
+
 /* ---------- drawing ---------- */
 function drawStatus(){
   const live=S.mode==='live';
@@ -411,7 +455,7 @@ function drawBoard(){
     updRow(el,g);prev=el;
   }
   have.forEach(e=>e.remove());
-  const o=$('orig');o.textContent=S.origins.length?'この停留所が始発の系統：'+S.origins.join('、')+'（始発のため接近表示はありません）':'';o.hidden=!S.origins.length||S.loading;
+  const o=$('orig');o.textContent=S.origins.length?'この停留所が始発の系統：'+S.origins.join('、')+'（始発のため接近表示はありません）':'';o.hidden=!S.origins.length||S.loading||S.deps.length>0;
 }
 function fitView(){
   const s=S.stop,pts=[];let far=400;
@@ -458,7 +502,7 @@ function drawBuses(){
   m.forEach((e,id)=>{if(!seen.has(id)){e.remove();m.delete(id)}});
 }
 const drawMap=()=>{drawBase();drawBuses()};
-const render=()=>{drawBoard();drawBuses();drawStatus()};
+const render=()=>{drawBoard();drawDeps();drawBuses();drawStatus()};
 function fitOnce(){if(S.fitted||!S.groups.some(g=>g.rows.length))return;S.fitted=true;S.view=fitView();drawBase()}
 function after(){S.left=S.every;compute();fitOnce();render()}
 let tt;const toast=m=>{const e=$('toast');e.textContent=m;e.hidden=false;clearTimeout(tt);tt=setTimeout(()=>e.hidden=true,2800)};
@@ -468,7 +512,7 @@ const load=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'null')}catch(e
 
 /* ---------- flow ---------- */
 async function pick(stop){
-  Object.assign(S,{stop,groups:[],origins:[],buses:[],view:null,fitted:false,err:'',loading:true});
+  Object.assign(S,{stop,deps:[],groups:[],origins:[],buses:[],view:null,fitted:false,err:'',loading:true});
   if(S.mode==='live')save({name:stop.name,lat:stop.lat,lon:stop.lon});
   drawHead();drawBoard();drawMap();drawStatus();
   try{
@@ -478,7 +522,8 @@ async function pick(stop){
     }
     if(S.stop!==stop)return;
     build(stop);S.loading=false;drawHead();drawMap();
-    if(S.mode==='live')await tick();else{demoStep(0);after()}
+    if(S.mode==='live'){loadDeps(stop).then(()=>{if(S.stop===stop)render()}).catch(()=>{});await tick()}
+    else{S.deps=demoDeps();demoStep(0);after()}
   }catch(e){S.loading=false;S.err='系統データを読み込めませんでした（'+e.message+'）。';render()}
 }
 async function tick(){
@@ -545,6 +590,10 @@ function demo(msg){
   S.stops=[main,...DEMO.near.map(([name,lat,lon])=>({name,lat,lon,poles:[{id:name,lat,lon,plat:'',pats:[]}],dist:dist(S.me,{lat,lon}),demoOnly:true}))].sort((a,b)=>a.dist-b.dist);
   S.sim=DEMO.fleet.map(([L,pos,num,o])=>({P:S.pats.get('demo.'+L),pos,dwell:0,num,occ:OCC[o]}));
   pick(main);
+}
+function demoDeps(){
+  const b=new Date();b.setSeconds(0,0);const t0=b.getTime()-((b.getMinutes()%12)-4)*60000;
+  return[{code:'門19',dest:'東京ビッグサイト行',plat:'6',times:[0,1,2,3].map(i=>t0+i*12*60000)},{code:'門21',dest:'東大島駅前行',plat:'4',times:[0,1,2].map(i=>t0+(9+i*20)*60000)}];
 }
 function demoStep(dt){
   for(const v of S.sim){
